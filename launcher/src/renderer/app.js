@@ -25,7 +25,7 @@ function updateAdminAccess() {
 const LINKS = [
   { icon: 'i-link', label: 'Website', url: '' },
   { icon: 'i-chat', label: 'Discord', url: '' },
-  { icon: 'i-code', label: 'GitHub', url: 'https://github.com/PolarClientMC/polar-client' },
+  { icon: 'i-code', label: 'GitHub', url: 'https://github.com/Tahir24-hub/supraclient' },
 ];
 
 const BUILT_IN = {
@@ -132,7 +132,7 @@ function flushSettings() {
   if (!Object.keys(patch).length) return Promise.resolve();
   return polar.settings.set(patch).catch((e) => toast(e.message, 'error'));
 }
-const avatarUrl = (a) => (a && a.type !== 'offline' && a.uuid ? `https://mc-heads.net/avatar/${a.uuid}/64` : 'assets/mark-256.png');
+const avatarUrl = (a) => (a && a.type !== 'offline' && a.uuid ? `https://mc-heads.net/avatar/${a.uuid}/64` : 'assets/supra-mark.svg');
 function formatCoins(n) {
   const sign = n < 0 ? '-' : '';
   let x = Math.abs(Number(n || 0));
@@ -156,7 +156,7 @@ document.addEventListener('error', (e) => {
   const img = e.target;
   if (img.tagName === 'IMG' && !img.dataset.fallback) {
     img.dataset.fallback = '1';
-    img.src = 'assets/mark-256.png';
+    img.src = 'assets/supra-mark.svg';
   }
 }, true);
 function timeAgo(t) {
@@ -433,7 +433,7 @@ async function loadVersions() {
   renderVersion();
 }
 function versionIcon(v) {
-  return h('span', { class: 'ver-ico' }, v.polar ? h('img', { src: 'assets/mark-256.png', alt: '' }) : h('span', { class: 'chip-ico grass' }));
+  return h('span', { class: 'ver-ico' }, v.polar ? h('img', { src: 'assets/supra-mark.svg', alt: '' }) : h('span', { class: 'chip-ico grass' }));
 }
 function renderVersionMenu() {
   const menu = $('versionMenu');
@@ -502,11 +502,11 @@ function renderModsNotice() {
   }
   const p = currentProfile();
   const whose = p && !p.builtIn ? `The mods of your ${p.name} profile. ` : '';
-  if (v.polar) $('modsSub').replaceChildren(`${whose}Polar Client's own features are always installed. Press `, h('kbd', { text: 'Right Shift' }), ' in game to turn them on or off.');
+  if (v.polar) $('modsSub').replaceChildren(`${whose}Supra Client's own features are always installed. Press `, h('kbd', { text: 'Right Shift' }), ' in game to turn them on or off.');
   else $('modsSub').textContent = `${whose || `Mods for Minecraft ${v.id}. `}The Game folder button opens its own folder.`;
   $('modsNoticeText').textContent = legacy
-    ? `Minecraft ${v.id} runs on Legacy Fabric with Legacy Fabric API. Polar Client's mods are all here; the performance pack and the other Modrinth mods are made for newer versions, so they aren't installed on ${v.id}. You can add Legacy Fabric mods to its mods folder (the Game folder button).`
-    : `Polar Client isn't built for Minecraft ${v.id}. The launcher installs Fabric API and the performance mods below that have a ${v.id} build, and you can add your own Fabric mods to its mods folder (the Game folder button).`;
+    ? `Minecraft ${v.id} runs on Legacy Fabric with Legacy Fabric API. Supra Client's mods are all here; the performance pack and the other Modrinth mods are made for newer versions, so they aren't installed on ${v.id}. You can add Legacy Fabric mods to its mods folder (the Game folder button).`
+    : `Supra Client isn't built for Minecraft ${v.id}. The launcher installs Fabric API and the performance mods below that have a ${v.id} build, and you can add your own Fabric mods to its mods folder (the Game folder button).`;
 }
 function placeVersionMenu() {
   const menu = $('versionMenu');
@@ -576,8 +576,8 @@ async function selectProfile(id) {
     await profileSwitched();
     const p = currentProfile();
     const v = currentVersion();
-    if (p && !p.builtIn) toast(`${p.name}: Minecraft ${v.id}${v.polar ? ' with Polar Client' : ''}.`);
-    else toast(v.polar ? `Minecraft ${v.id} with Polar Client.` : `Minecraft ${v.id} with ${v.loaderName}.`);
+    if (p && !p.builtIn) toast(`${p.name}: Minecraft ${v.id}${v.polar ? ' with Supra Client' : ''}.`);
+    else toast(v.polar ? `Minecraft ${v.id} with Supra Client.` : `Minecraft ${v.id} with ${v.loaderName}.`);
     if (state.running) toast('The new profile is used the next time you press Play.');
   } catch (e) {
     toast(e.message, 'error', 7000);
@@ -1768,7 +1768,7 @@ async function checkLauncherUpdate() {
     const u = await polar.update.check();
     if (!u) return;
     launcherUpdate = u;
-    $('updateText').textContent = `Polar Client ${u.version} is available (you have ${state.info.version}).`;
+    $('updateText').textContent = `Supra Client ${u.version} is available (you have ${state.info.version}).`;
     $('updateBanner').hidden = false;
     notify('Launcher update', `Version ${u.version} is ready to install`, 'info');
   } catch {
@@ -1781,7 +1781,7 @@ polar.on('update:progress', ({ received, total } = {}) => {
   if (!btn.disabled || !launcherUpdate) return;
   if (total) {
     btn.textContent = `Downloading… ${Math.min(100, Math.floor((received / total) * 100))}%`;
-    $('updateText').textContent = `Downloading Polar Client ${launcherUpdate.version}: ${megabytes(received)} of ${megabytes(total)} MB. Keep the launcher open.`;
+    $('updateText').textContent = `Downloading Supra Client ${launcherUpdate.version}: ${megabytes(received)} of ${megabytes(total)} MB. Keep the launcher open.`;
   } else {
     btn.textContent = `Downloading… ${megabytes(received)} MB`;
   }
@@ -1795,7 +1795,7 @@ $('updateBtn').addEventListener('click', async () => {
   try {
     await polar.update.install();
     btn.textContent = 'Installing…';
-    $('updateText').textContent = 'Starting the installer… Polar Client will close.';
+    $('updateText').textContent = 'Starting the installer… Supra Client will close.';
   } catch (e) {
     // the reason stays in the banner: a toast was gone long before players came back to check on a slow download
     $('updateText').textContent = `The update didn't finish downloading: ${e.message}`;
@@ -3000,7 +3000,7 @@ async function checkServices() {
     state.versions.selected = info.gameVersion;
     $('brandVersion').textContent = `v${info.version}`;
     $('footVersion').textContent = info.version;
-    $('aboutLine').textContent = `Polar Client Launcher ${info.version}${info.bundledMod ? '' : ' · mod jar not bundled (dev build)'}`;
+    $('aboutLine').textContent = `Supra Client Launcher ${info.version}${info.bundledMod ? '' : ' · mod jar not bundled (dev build)'}`;
     bindSettings();
     renderAccounts();
     await loadVersions();
