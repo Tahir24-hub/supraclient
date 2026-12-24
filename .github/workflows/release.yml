@@ -123,7 +123,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: supra-mod-*
-          path: mod-artifacts
+          path: launcher/mod-artifacts
       - name: Bundle all supported Minecraft versions
         shell: bash
         run: |
