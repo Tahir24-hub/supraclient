@@ -1,51 +1,56 @@
-# Builds Polar Client and publishes a GitHub release when a version tag like v1.2.3 is pushed (release.bat does that).
-# Installed launchers look at the latest release and offer "Update now" when it's newer than theirs.
-# You can also start it by hand: Actions > release > Run workflow, with the version and what's new.
-name: release
+# Build and publish a versioned Supra Client release.
+name: Supra Client Release
+
 on:
   push:
     tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release, like 1.0.1 (higher than the last release)'
+        description: 'Release version, for example 1.0.41 (must be greater than the latest release)'
         required: true
+        type: string
       notes:
-        description: "What's new (shown in the launcher's update banner)"
+        description: 'Release notes'
         required: false
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release
+  group: supra-release
   cancel-in-progress: false
 
 jobs:
   version:
+    name: Validate release version
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.v.outputs.version }}
+      version: ${{ steps.version.outputs.value }}
     steps:
-      - id: v
+      - id: version
         shell: bash
         env:
-          WANTED: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+          REQUESTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
         run: |
-          v="${WANTED#v}"
-          if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::The version must look like 1.2.3 (got '$WANTED')."
+          set -euo pipefail
+          version="${REQUESTED_VERSION#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must use MAJOR.MINOR.PATCH (received '$REQUESTED_VERSION')."
             exit 1
           fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "value=$version" >> "$GITHUB_OUTPUT"
 
   mod:
+    name: Supra mod (Minecraft ${{ matrix.minecraft }})
     needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         minecraft: ['26.3', '26.2', '1.21.11', '1.21.10', '1.21.8', '1.16.5', '1.8.9']
-    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: mod/${{ matrix.minecraft }}
@@ -55,128 +60,169 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           java-version: '25'
-          distribution: 'microsoft'
+          distribution: microsoft
       - uses: gradle/actions/setup-gradle@v6
-      - run: chmod +x ./gradlew
-      # Maven Central often answers "429 Too Many Requests" to GitHub's machines: take its libraries from Google's copy first
-      - name: Use Google's copy of Maven Central
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+      - name: Use Google's Maven Central mirror
         shell: bash
         run: mkdir -p ~/.gradle/init.d && cp ../../tools/ci/central-mirror.gradle ~/.gradle/init.d/
-      # the mod shows this version on the title screen (gradle.properties keeps 1.0.0 for local builds)
-      # Maven Central sometimes answers "429 Too Many Requests" when many builds download at once: wait and try again
-      - name: Build (tries again if Maven Central is busy)
+      - name: Build Supra mod (retry transient Maven errors)
         shell: bash
         run: |
-          for i in 1 2 3 4; do
-            ./gradlew build -Pmod_version=${{ needs.version.outputs.version }} && exit 0
-            [ $i -eq 4 ] && break
-            echo "::warning::Build try $i failed (often Maven Central saying Too Many Requests); trying again in $((i*45)) s"
-            sleep $((i*45))
+          for attempt in 1 2 3 4; do
+            ./gradlew --no-daemon build -Pmod_version=${{ needs.version.outputs.version }} && exit 0
+            if [ "$attempt" -lt 4 ]; then
+              delay=$((attempt * 45))
+              echo "::warning::Build attempt $attempt failed; retrying in ${delay}s."
+              sleep "$delay"
+            fi
           done
           exit 1
-      - name: Check the game hooks against this Minecraft version (tools/mixin-audit)
+      - name: Audit Minecraft mixin hooks
         env:
           MC_VERSION: ${{ matrix.minecraft }}
         shell: bash
         run: |
-          lib=$(dirname "$(find ~/.gradle/wrapper/dists -name 'asm-tree-9*.jar' | head -1)")
-          cp="$(ls $lib/asm-9*.jar | head -1):$(ls $lib/asm-tree-9*.jar | head -1)"
+          set -euo pipefail
+          asm_tree=$(find ~/.gradle/wrapper/dists -name 'asm-tree-9*.jar' -print -quit)
+          test -n "$asm_tree"
+          lib_dir=$(dirname "$asm_tree")
+          asm=$(find "$lib_dir" -maxdepth 1 -name 'asm-9*.jar' -print -quit)
+          test -n "$asm"
           mapfile -t jars < <(find ~/.gradle/caches .gradle -name 'minecraft-*.jar' ! -name '*-sources.jar' 2>/dev/null)
-          java -cp "$cp" ../../tools/mixin-audit/MixinAudit.java build/classes/java/main src/main/resources/polarclient.mixins.json "${jars[@]}"
-      - uses: actions/upload-artifact@v7
+          test "${#jars[@]}" -gt 0
+          java -cp "$asm:$asm_tree" ../../tools/mixin-audit/MixinAudit.java build/classes/java/main src/main/resources/polarclient.mixins.json "${jars[@]}"
+      - name: Upload Supra mod JAR
+        uses: actions/upload-artifact@v7
         with:
-          name: polarclient-mod-${{ matrix.minecraft }}
-          path: mod/${{ matrix.minecraft }}/build/libs/
+          name: supra-mod-${{ matrix.minecraft }}
+          path: mod/${{ matrix.minecraft }}/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 30
 
   launcher:
+    name: Supra installer (${{ matrix.os }})
     needs: [version, mod]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest] # macOS left out for now: GitHub's Mac runners kept not starting
-    runs-on: ${{ matrix.os }}
-    # the Windows installer is the one that matters; a macOS or Linux build failing doesn't stop the release
+        os: [windows-latest, ubuntu-latest]
     continue-on-error: ${{ matrix.os != 'windows-latest' }}
     defaults:
       run:
         working-directory: launcher
     env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false' # unsigned builds; add signing secrets for public releases
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - name: Download Supra mod builds
+        uses: actions/download-artifact@v8
         with:
-          pattern: polarclient-mod-*
-      - name: Put each version's jar back where bundle-mod looks for it
+          pattern: supra-mod-*
+          path: mod-artifacts
+      - name: Bundle all supported Minecraft versions
         shell: bash
         run: |
-          for v in 26.3 26.2 1.21.11 1.21.10 1.21.8 1.16.5 1.8.9; do
-            mkdir -p ../mod/$v/build/libs
-            cp ../polarclient-mod-$v/*.jar ../mod/$v/build/libs/
+          set -euo pipefail
+          for version in 26.3 26.2 1.21.11 1.21.10 1.21.8 1.16.5 1.8.9; do
+            mkdir -p "../mod/$version/build/libs"
+            shopt -s nullglob
+            jars=( "mod-artifacts/supra-mod-$version/"*.jar )
+            if [ "${#jars[@]}" -eq 0 ]; then
+              echo "::error::Missing Supra mod artifact for Minecraft $version"
+              exit 1
+            fi
+            cp "${jars[@]}" "../mod/$version/build/libs/"
           done
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
-      - name: Stamp the version on the launcher
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+      - name: Install launcher dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Stamp launcher version
         shell: bash
-        run: node -e "const f='package.json',fs=require('fs');const p=JSON.parse(fs.readFileSync(f,'utf8'));p.version=process.env.VERSION;fs.writeFileSync(f,JSON.stringify(p,null,2)+'\n')"
-      - run: npm test
-      - run: npm run bundle-mod
-      - run: npx electron-builder --publish never
-      - uses: actions/upload-artifact@v7
+        run: node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.VERSION;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+      - name: Run launcher tests
+        run: npm test
+      - name: Bundle built-in Supra mods
+        run: npm run bundle-mod
+      - name: Build desktop installer
+        run: npx electron-builder --publish never
+      - name: Upload Supra installer
+        uses: actions/upload-artifact@v7
         with:
-          name: polar-launcher-${{ matrix.os }}
+          name: supra-launcher-${{ matrix.os }}
           path: |
             launcher/dist/*.exe
-            launcher/dist/*.dmg
             launcher/dist/*.AppImage
           if-no-files-found: error
+          retention-days: 30
 
   publish:
+    name: Publish Supra Client GitHub Release
     needs: [version, launcher]
-    # still publishes when only the Linux launcher failed (the step below stops if the Windows installer is missing)
-    if: ${{ !cancelled() && needs.version.result == 'success' }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.launcher.result != 'failure' && needs.launcher.result != 'cancelled' }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - name: Download launcher installers
+        uses: actions/download-artifact@v8
         with:
-          pattern: polar-launcher-*
+          pattern: supra-launcher-*
           path: dist
           merge-multiple: true
-      # the mod jars too, under fixed names, so Polar PE (Android) and other launchers can download them:
-      # https://github.com/PolarClientMC/polar-client/releases/latest/download/polarclient-mod-<minecraft>.jar
-      - uses: actions/download-artifact@v8
+      - name: Download Supra mod builds
+        uses: actions/download-artifact@v8
         with:
-          pattern: polarclient-mod-*
-          path: mods
-      - name: Add the mod jars
+          pattern: supra-mod-*
+          path: mod-artifacts
+      - name: Add versioned mod downloads
         shell: bash
         run: |
-          for v in 26.3 26.2 1.21.11 1.21.10 1.21.8 1.16.5 1.8.9; do
-            jar=$(ls -t mods/polarclient-mod-$v/polarclient-*.jar | grep -v -E -- '-(sources|dev)\.jar$' | head -1)
-            [ -n "$jar" ] || { echo "::error::No mod jar for $v"; exit 1; }
-            cp "$jar" "dist/polarclient-mod-$v.jar"
+          set -euo pipefail
+          for version in 26.3 26.2 1.21.11 1.21.10 1.21.8 1.16.5 1.8.9; do
+            shopt -s nullglob
+            jars=( "mod-artifacts/supra-mod-$version/"/*.jar )
+            if [ "${#jars[@]}" -eq 0 ]; then
+              echo "::error::Missing Supra mod JAR for Minecraft $version"
+              exit 1
+            fi
+            jar=""
+            for candidate in "${jars[@]}"; do
+              case "$candidate" in *-sources.jar|*-dev.jar) ;; *) jar="$candidate";; esac
+            done
+            if [ -z "$jar" ]; then
+              echo "::error::No distributable Supra mod JAR for Minecraft $version"
+              exit 1
+            fi
+            cp "$jar" "dist/supra-mod-$version.jar"
           done
-      - name: Publish the release
+      - name: Verify Windows installer exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          compgen -G 'dist/*.exe' >/dev/null || { echo "::error::Windows .exe installer missing; refusing to publish."; exit 1; }
+          ls -lh dist
+      - name: Publish release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
           NOTES_INPUT: ${{ inputs.notes }}
         run: |
+          set -euo pipefail
           tag="v$VERSION"
           notes="$NOTES_INPUT"
-          # release.bat puts "what's new" in the tag's message
           if [ -z "$notes" ] && git fetch --force origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null; then
             notes="$(git tag -l --format='%(contents)' "$tag")"
           fi
-          [ -n "$notes" ] || notes="Polar Client $VERSION"
-          ls -la dist
-          if ! ls dist/*.exe >/dev/null 2>&1; then
-            echo "::error::The Windows installer is missing, so nothing was released."
-            exit 1
-          fi
-          gh release create "$tag" dist/* --title "Polar Client $VERSION" --notes "$notes" --target "$GITHUB_SHA" --latest
+          [ -n "$notes" ] || notes="Supra Client $VERSION"
+          gh release create "$tag" dist/* --title "Supra Client $VERSION" --notes "$notes" --target "$GITHUB_SHA" --latest
