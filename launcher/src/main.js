@@ -51,8 +51,8 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
-const ROOT = path.join(app.getPath('appData'), '.polarclient');
-// one Polar Client jar per Minecraft version (scripts/bundle-mod.js copies them here)
+const ROOT = path.join(app.getPath('appData'), '.supraclient');
+// one Supra Client jar per Minecraft version (scripts/bundle-mod.js copies them here)
 const MOD_DIR = app.isPackaged ? path.join(process.resourcesPath, 'mod') : path.join(__dirname, '..', 'resources', 'mod');
 const bundledJar = (versionId) => path.join(MOD_DIR, catalog.modJarName(versionId));
 
@@ -198,7 +198,7 @@ function createWindow() {
     frame: false,
     show: false,
     backgroundColor: '#060E1E',
-    title: 'Polar Client',
+    title: 'Supra Client',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -632,7 +632,7 @@ handle('game:launch', async (opts = {}) => {
     send('servers:changed');
   }
   closeBridge();
-  // lets the game's account menu switch between the launcher's accounts while it runs (Polar Client versions only)
+  // lets the game's account menu switch between the launcher's accounts while it runs (Supra Client versions only)
   if (selectedVersion().polar) {
     bridge = await startBridge({
       listAccounts: () => store.listAccounts(),
@@ -1042,7 +1042,7 @@ ipcMain.on('win:maximize', () => {
 });
 ipcMain.on('win:close', () => liveWin() && liveWin().close());
 
-// opening Polar Client again while it runs (for example while the game is open) brings the window back
+// opening Supra Client again while it runs (for example while the game is open) brings the window back
 app.on('second-instance', () => {
   if (app.isReady()) showWindow();
 });
@@ -1073,7 +1073,7 @@ app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 
-// a main-process error shouldn't become an error box for the player: it goes to .polarclient/logs/launcher.log
+// a main-process error shouldn't become an error box for the player: it goes to .supraclient/logs/launcher.log
 function logError(kind, e) {
   const line = `[${new Date().toISOString()}] ${kind}: ${(e && e.stack) || e}\n`;
   console.error(line);
