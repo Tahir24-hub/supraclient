@@ -12,7 +12,7 @@
     "sources": "https://github.com/Tahir24-hub/supraclient"
   },
   "license": "MIT",
-  "icon": "assets/supraclient/icon.png",
+  "icon": "assets/polarclient/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": [
