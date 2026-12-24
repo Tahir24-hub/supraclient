@@ -1,7 +1,7 @@
 package dev.polarclient.impl.mixin;
 
-import dev.polarclient.cosmetics.Cosmetics;
-import dev.polarclient.impl.CosmeticsRender;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
@@ -10,16 +10,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** The Polar badge in front of the names of players on Polar in the player list. */
+/** Draws the Supra mark only beside the local player's name on this client. */
 @Mixin(PlayerTabOverlay.class)
 public abstract class PlayerTabOverlayMixin {
 	@Inject(method = "getNameForDisplay", at = @At("RETURN"), cancellable = true)
-	private void polar$badge(PlayerInfo info, CallbackInfoReturnable<Component> cir) {
+	private void supra$localMark(PlayerInfo info, CallbackInfoReturnable<Component> cir) {
 		Component name = cir.getReturnValue();
 		if (name == null || info.getProfile() == null) return;
-		java.util.UUID id = info.getProfile().id();
-		if (Cosmetics.badge(id)) name = CosmeticsRender.badged(name);
-		name = CosmeticsRender.tagged(name, id);
-		if (name != cir.getReturnValue()) cir.setReturnValue(name);
+		var self = Minecraft.getInstance().player;
+		if (self == null || !self.getUUID().equals(info.getProfile().id())) return;
+		cir.setReturnValue(Component.literal("◈ ").withStyle(ChatFormatting.WHITE).append(name));
 	}
 }
