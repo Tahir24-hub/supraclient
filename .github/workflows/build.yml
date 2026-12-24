@@ -1,20 +1,35 @@
-# Builds the Polar Client mod for every Minecraft version and the launcher installers on every push, to check that
-# everything still builds. Download them from the run's "Artifacts" section. Releases come from release.yml.
-name: build
+# Build Supra Client mods and desktop launchers on every code push.
+# Download test builds from Actions -> this run -> Artifacts.
+name: Supra Client CI
+
 on:
   push:
-    branches: ['**'] # version tags run the release workflow instead
-    paths-ignore: ['news.json', '**/*.md', 'docs/**', 'branding/**']
+    branches: ['**']
+    paths-ignore:
+      - 'news.json'
+      - '**/*.md'
+      - 'docs/**'
+      - 'branding/**'
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# Keep CI runs independent: a newer push must not silently cancel a build already in progress.
+concurrency:
+  group: supra-ci-${{ github.workflow }}-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   mod:
+    name: Supra mod (Minecraft ${{ matrix.minecraft }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         minecraft: ['26.3', '26.2', '1.21.11', '1.21.10', '1.21.8', '1.16.5', '1.8.9']
-    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: mod/${{ matrix.minecraft }}
@@ -24,74 +39,101 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           java-version: '25'
-          distribution: 'microsoft'
+          distribution: microsoft
       - uses: gradle/actions/setup-gradle@v6
-      - run: chmod +x ./gradlew
-      # Maven Central often answers "429 Too Many Requests" to GitHub's machines: take its libraries from Google's copy first
-      - name: Use Google's copy of Maven Central
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+      - name: Use Google's Maven Central mirror
         shell: bash
         run: mkdir -p ~/.gradle/init.d && cp ../../tools/ci/central-mirror.gradle ~/.gradle/init.d/
-      # Maven Central sometimes answers "429 Too Many Requests" when many builds download at once: wait and try again
-      - name: Build (tries again if Maven Central is busy)
+      - name: Build (retry transient Maven errors)
         shell: bash
         run: |
-          for i in 1 2 3 4; do
-            ./gradlew build && exit 0
-            [ $i -eq 4 ] && break
-            echo "::warning::Build try $i failed (often Maven Central saying Too Many Requests); trying again in $((i*45)) s"
-            sleep $((i*45))
+          for attempt in 1 2 3 4; do
+            ./gradlew --no-daemon build && exit 0
+            if [ "$attempt" -lt 4 ]; then
+              delay=$((attempt * 45))
+              echo "::warning::Build attempt $attempt failed; retrying in ${delay}s."
+              sleep "$delay"
+            fi
           done
           exit 1
-      - name: Check the game hooks against this Minecraft version (tools/mixin-audit)
+      - name: Audit Minecraft mixin hooks
         env:
           MC_VERSION: ${{ matrix.minecraft }}
         shell: bash
         run: |
-          lib=$(dirname "$(find ~/.gradle/wrapper/dists -name 'asm-tree-9*.jar' | head -1)")
-          cp="$(ls $lib/asm-9*.jar | head -1):$(ls $lib/asm-tree-9*.jar | head -1)"
+          set -euo pipefail
+          asm_tree=$(find ~/.gradle/wrapper/dists -name 'asm-tree-9*.jar' -print -quit)
+          test -n "$asm_tree"
+          lib_dir=$(dirname "$asm_tree")
+          asm=$(find "$lib_dir" -maxdepth 1 -name 'asm-9*.jar' -print -quit)
+          test -n "$asm"
           mapfile -t jars < <(find ~/.gradle/caches .gradle -name 'minecraft-*.jar' ! -name '*-sources.jar' 2>/dev/null)
-          java -cp "$cp" ../../tools/mixin-audit/MixinAudit.java build/classes/java/main src/main/resources/polarclient.mixins.json "${jars[@]}"
-      - uses: actions/upload-artifact@v7
+          test "${#jars[@]}" -gt 0
+          java -cp "$asm:$asm_tree" ../../tools/mixin-audit/MixinAudit.java build/classes/java/main src/main/resources/polarclient.mixins.json "${jars[@]}"
+      - name: Upload Supra mod JAR
+        uses: actions/upload-artifact@v7
         with:
-          name: polarclient-mod-${{ matrix.minecraft }}
-          path: mod/${{ matrix.minecraft }}/build/libs/
+          name: supra-mod-${{ matrix.minecraft }}
+          path: mod/${{ matrix.minecraft }}/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 14
 
   launcher:
+    name: Supra launcher (${{ matrix.os }})
     needs: mod
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest] # macOS left out for now: GitHub's Mac runners kept not starting
-    runs-on: ${{ matrix.os }}
+        os: [windows-latest, ubuntu-latest]
     defaults:
       run:
         working-directory: launcher
     env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false' # unsigned builds; add signing secrets for public releases
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - name: Download Supra mod builds
+        uses: actions/download-artifact@v8
         with:
-          pattern: polarclient-mod-*
-      - name: Put each version's jar back where bundle-mod looks for it
+          pattern: supra-mod-*
+          path: mod-artifacts
+      - name: Bundle all supported Minecraft versions
         shell: bash
         run: |
-          for v in 26.3 26.2 1.21.11 1.21.10 1.21.8 1.16.5 1.8.9; do
-            mkdir -p ../mod/$v/build/libs
-            cp ../polarclient-mod-$v/*.jar ../mod/$v/build/libs/
+          set -euo pipefail
+          for version in 26.3 26.2 1.21.11 1.21.10 1.21.8 1.16.5 1.8.9; do
+            mkdir -p "../mod/$version/build/libs"
+            shopt -s nullglob
+            jars=( "mod-artifacts/supra-mod-$version/"*.jar )
+            if [ "${#jars[@]}" -eq 0 ]; then
+              echo "::error::Missing Supra mod artifact for Minecraft $version"
+              exit 1
+            fi
+            cp "${jars[@]}" "../mod/$version/build/libs/"
           done
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
-      - run: npm test
-      - run: npm run bundle-mod
-      - run: npx electron-builder --publish never
-      - uses: actions/upload-artifact@v7
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+      - name: Install launcher dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run launcher tests
+        run: npm test
+      - name: Bundle built-in Supra mods
+        run: npm run bundle-mod
+      - name: Build desktop installer
+        run: npx electron-builder --publish never
+      - name: Upload Supra installer
+        uses: actions/upload-artifact@v7
         with:
-          name: polar-launcher-${{ matrix.os }}
+          name: supra-launcher-${{ matrix.os }}
           path: |
             launcher/dist/*.exe
-            launcher/dist/*.dmg
             launcher/dist/*.AppImage
-          if-no-files-found: ignore
+          if-no-files-found: error
+          retention-days: 14
