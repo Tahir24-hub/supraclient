@@ -16,11 +16,6 @@ on:
 permissions:
   contents: read
 
-# Keep CI runs independent: a newer push must not silently cancel a build already in progress.
-concurrency:
-  group: supra-ci-${{ github.workflow }}-${{ github.ref }}-${{ github.run_id }}
-  cancel-in-progress: false
-
 jobs:
   mod:
     name: Supra mod (Minecraft ${{ matrix.minecraft }})
@@ -100,7 +95,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: supra-mod-*
-          path: mod-artifacts
+          path: launcher/mod-artifacts
       - name: Bundle all supported Minecraft versions
         shell: bash
         run: |
