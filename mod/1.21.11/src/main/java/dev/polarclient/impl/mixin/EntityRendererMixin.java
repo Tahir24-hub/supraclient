@@ -1,8 +1,8 @@
 package dev.polarclient.impl.mixin;
 
-import dev.polarclient.cosmetics.Cosmetics;
-import dev.polarclient.impl.CosmeticsRender;
 import dev.polarclient.impl.HealthTags;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
@@ -12,16 +12,18 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** The Polar badge in front of the name tags of players on Polar, and Health Indicator's health after them. */
+/** Adds the Supra mark locally; it is never sent to the server or other clients. */
 @Mixin(EntityRenderer.class)
 public abstract class EntityRendererMixin {
 	@Inject(method = "getNameTag", at = @At("RETURN"), cancellable = true)
-	private void polar$nameTag(Entity entity, CallbackInfoReturnable<Component> cir) {
+	private void supra$localMark(Entity entity, CallbackInfoReturnable<Component> cir) {
 		Component name = cir.getReturnValue();
 		if (name == null) return;
-		if (entity instanceof Player p) {
-			if (Cosmetics.badge(p.getUUID())) name = CosmeticsRender.badged(name);
-			name = CosmeticsRender.tagged(name, p.getUUID());
+		if (entity instanceof Player player) {
+			var self = Minecraft.getInstance().player;
+			if (self != null && self.getUUID().equals(player.getUUID())) {
+				name = Component.literal("◈ ").withStyle(ChatFormatting.WHITE).append(name);
+			}
 		}
 		name = HealthTags.withHealth(name, entity);
 		if (name != cir.getReturnValue()) cir.setReturnValue(name);
