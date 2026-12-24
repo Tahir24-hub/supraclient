@@ -1,9 +1,9 @@
 {
-  "name": "polar-client-launcher",
-  "productName": "Polar Client",
+  "name": "supra-client-launcher",
+  "productName": "Supra Client",
   "version": "1.0.40",
-  "description": "Launcher for Polar Client — the Polar Client mod on Minecraft 26.3, 26.2, 1.21.11, 1.21.10, 1.21.8, 1.16.5 (Fabric) and 1.8.9 (Legacy Fabric), with a performance pack, plus more versions with the performance pack only.",
-  "author": "Polar Client",
+  "description": "Supra Client Minecraft launcher and built-in client",
+  "author": "Supra Client",
   "license": "MIT",
   "main": "src/main.js",
   "private": true,
@@ -21,16 +21,16 @@
     "electron-builder": "^26.18.0"
   },
   "polar": {
-    "updateRepo": "PolarClientMC/polar-client",
-    "newsUrl": "https://raw.githubusercontent.com/PolarClientMC/polar-client/main/news.json",
-    "partnersUrl": "https://raw.githubusercontent.com/PolarClientMC/polar-client/main/partners.json",
-    "discordClientId": "1573618772089110638",
-    "serverUrl": "https://polar-client.polarclientminecraft.workers.dev"
+    "updateRepo": "Tahir24-hub/supraclient",
+    "newsUrl": "https://raw.githubusercontent.com/Tahir24-hub/supraclient/main/news.json",
+    "partnersUrl": "https://raw.githubusercontent.com/Tahir24-hub/supraclient/main/partners.json",
+    "discordClientId": "",
+    "serverUrl": ""
   },
   "build": {
-    "appId": "dev.polarclient.launcher",
-    "productName": "Polar Client",
-    "copyright": "Copyright © 2026 Polar Client. Not affiliated with Mojang or Microsoft.",
+    "appId": "dev.supraclient.launcher",
+    "productName": "Supra Client",
+    "copyright": "Copyright © 2026 Supra Client. Not affiliated with Mojang or Microsoft.",
     "directories": {
       "buildResources": "build",
       "output": "dist"
@@ -62,8 +62,8 @@
       "perMachine": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "Polar Client",
-      "uninstallDisplayName": "Polar Client",
+      "shortcutName": "Supra Client",
+      "uninstallDisplayName": "Supra Client",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico",
